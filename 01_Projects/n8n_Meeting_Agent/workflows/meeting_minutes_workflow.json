@@ -1,0 +1,384 @@
+{
+    "name": "Meeting Minutes Generator",
+    "nodes": [
+        {
+            "parameters": {
+                "rule": {
+                    "interval": [
+                        {
+                            "field": "minutes",
+                            "minutesInterval": 5
+                        }
+                    ]
+                }
+            },
+            "type": "n8n-nodes-base.scheduleTrigger",
+            "typeVersion": 1.2,
+            "position": [
+                0,
+                0
+            ],
+            "id": "schedule-trigger",
+            "name": "Schedule Trigger"
+        },
+        {
+            "parameters": {
+                "operation": "getAll",
+                "calendar": {
+                    "__rl": true,
+                    "value": "primary",
+                    "mode": "list",
+                    "cachedResultName": "primary"
+                },
+                "options": {
+                    "timeMin": "={{ $now.minus({minutes: 20}).toISO() }}",
+                    "timeMax": "={{ $now.minus({minutes: 10}).toISO() }}",
+                    "singleEvents": true,
+                    "orderBy": "startTime"
+                }
+            },
+            "type": "n8n-nodes-base.googleCalendar",
+            "typeVersion": 1,
+            "position": [
+                200,
+                0
+            ],
+            "id": "google-calendar",
+            "name": "Get Recent Events",
+            "credentials": {
+                "googleCalendarOAuth2Api": {
+                    "id": "GOOGLE_CALENDAR_CREDENTIAL_ID",
+                    "name": "Google Calendar Account"
+                }
+            }
+        },
+        {
+            "parameters": {
+                "jsCode": "// Filter events based on attendees\nconst targetEmail = 'daiki.miyasako@camp-fire.jp';\n\nreturn items.filter(item => {\n  const attendees = item.json.attendees || [];\n  const hasTarget = attendees.some(a => a.email === targetEmail);\n  const isGroup = attendees.length >= 2;\n  return hasTarget && isGroup;\n});"
+            },
+            "type": "n8n-nodes-base.code",
+            "typeVersion": 2,
+            "position": [
+                400,
+                0
+            ],
+            "id": "filter-events",
+            "name": "Filter Events"
+        },
+        {
+            "parameters": {
+                "resource": "databasePage",
+                "operation": "getAll",
+                "databaseId": {
+                    "__rl": true,
+                    "value": "NOTION_DATABASE_ID",
+                    "mode": "id"
+                },
+                "filterType": "manual",
+                "matchType": "all",
+                "filters": {
+                    "conditions": [
+                        {
+                            "key": "Calendar Event ID|rich_text",
+                            "condition": "equals",
+                            "value": "={{ $json.id }}"
+                        }
+                    ]
+                }
+            },
+            "type": "n8n-nodes-base.notion",
+            "typeVersion": 2.2,
+            "position": [
+                600,
+                0
+            ],
+            "id": "check-existing",
+            "name": "Check Existing Minutes",
+            "credentials": {
+                "notionApi": {
+                    "id": "NOTION_CREDENTIAL_ID",
+                    "name": "Notion Account"
+                }
+            }
+        },
+        {
+            "parameters": {
+                "conditions": {
+                    "boolean": [
+                        {
+                            "value1": "={{ $items('Check Existing Minutes').length }}",
+                            "value2": 0
+                        }
+                    ]
+                }
+            },
+            "type": "n8n-nodes-base.if",
+            "typeVersion": 1,
+            "position": [
+                800,
+                0
+            ],
+            "id": "if-not-exists",
+            "name": "IF Not Exists"
+        },
+        {
+            "parameters": {
+                "url": "https://api.limitless.ai/v1/lifelogs",
+                "sendQuery": true,
+                "queryParameters": {
+                    "parameters": [
+                        {
+                            "name": "start",
+                            "value": "={{ $json.start.dateTime }}"
+                        },
+                        {
+                            "name": "end",
+                            "value": "={{ DateTime.fromISO($json.end.dateTime).plus({minutes: 10}).toISO() }}"
+                        },
+                        {
+                            "name": "includeMarkdown",
+                            "value": "true"
+                        }
+                    ]
+                },
+                "sendHeaders": true,
+                "headerParameters": {
+                    "parameters": [
+                        {
+                            "name": "X-API-Key",
+                            "value": "LIMITLESS_API_KEY"
+                        }
+                    ]
+                }
+            },
+            "type": "n8n-nodes-base.httpRequest",
+            "typeVersion": 4.3,
+            "position": [
+                1000,
+                0
+            ],
+            "id": "fetch-limitless",
+            "name": "Fetch Limitless Logs"
+        },
+        {
+            "parameters": {
+                "jsCode": "// Prepare context for LLM\nconst logs = $json.data.lifelogs || [];\nconst logText = logs.map(l => l.markdown).join('\\n\\n');\nconst event = $('Filter Events').item.json;\n\nreturn {\n  json: {\n    logText,\n    eventTitle: event.summary,\n    eventDate: event.start.dateTime,\n    attendees: event.attendees.map(a => a.email).join(', '),\n    eventId: event.id\n  }\n};"
+            },
+            "type": "n8n-nodes-base.code",
+            "typeVersion": 2,
+            "position": [
+                1200,
+                0
+            ],
+            "id": "prepare-llm-input",
+            "name": "Prepare LLM Input"
+        },
+        {
+            "parameters": {
+                "modelId": {
+                    "__rl": true,
+                    "value": "models/gemini-1.5-pro-latest",
+                    "mode": "list",
+                    "cachedResultName": "models/gemini-1.5-pro-latest"
+                },
+                "messages": {
+                    "values": [
+                        {
+                            "content": "あなたはプロダクトチームのMTG議事録を整理するアシスタントです。\n以下の会話ログを読み、次の形式で日本語の議事録を作成してください。\n\n出力フォーマット（JSON）:\n{\n  \"title\": \"MTGタイトル\",\n  \"date\": \"YYYY-MM-DD\",\n  \"participants\": \"参加者名\",\n  \"agenda\": [\"アジェンダ1\", \"アジェンダ2\"],\n  \"summary\": \"議論の要約（セクションごと）\",\n  \"decisions\": [\"決定事項1\", \"決定事項2\"],\n  \"todos\": [\n    {\"who\": \"担当者\", \"due\": \"期限\", \"task\": \"内容\"}\n  ],\n  \"pending\": [\"未決事項1\", \"未決事項2\"]\n}\n\nルール:\n- 出力はこのJSON構造のみ。\n- 丁寧な日本語で記述すること。",
+                            "role": "system"
+                        },
+                        {
+                            "content": "=【MTG情報】\nタイトル: {{ $json.eventTitle }}\n日時: {{ $json.eventDate }}\n参加者: {{ $json.attendees }}\n\n【会話ログ】\n{{ $json.logText }}",
+                            "role": "user"
+                        }
+                    ]
+                },
+                "jsonOutput": true
+            },
+            "type": "@n8n/n8n-nodes-langchain.googleGemini",
+            "typeVersion": 1,
+            "position": [
+                1400,
+                0
+            ],
+            "id": "generate-minutes",
+            "name": "Generate Minutes",
+            "credentials": {
+                "googlePalmApi": {
+                    "id": "GOOGLE_GEMINI_CREDENTIAL_ID",
+                    "name": "Google Gemini Account"
+                }
+            }
+        },
+        {
+            "parameters": {
+                "jsCode": "const content = $json.content;\n// Handle potential markdown code block wrapping\nconst jsonString = content.replace(/^```json\\n|\\n```$/g, '');\nconst data = JSON.parse(jsonString);\n\n// Merge with event ID for Notion\nreturn {\n  json: {\n    ...data,\n    eventId: $('Prepare LLM Input').item.json.eventId\n  }\n};"
+            },
+            "type": "n8n-nodes-base.code",
+            "typeVersion": 2,
+            "position": [
+                1600,
+                0
+            ],
+            "id": "parse-llm-response",
+            "name": "Parse LLM Response"
+        },
+        {
+            "parameters": {
+                "resource": "databasePage",
+                "databaseId": {
+                    "__rl": true,
+                    "value": "NOTION_DATABASE_ID",
+                    "mode": "id"
+                },
+                "propertiesUi": {
+                    "propertyValues": [
+                        {
+                            "key": "Name|title",
+                            "title": "={{ $json.title }}"
+                        },
+                        {
+                            "key": "Date|date",
+                            "date": "={{ $json.date }}"
+                        },
+                        {
+                            "key": "Participants|rich_text",
+                            "textContent": "={{ $json.participants }}"
+                        },
+                        {
+                            "key": "Summary|rich_text",
+                            "textContent": "={{ $json.summary }}"
+                        },
+                        {
+                            "key": "Decisions|rich_text",
+                            "textContent": "={{ $json.decisions.join('\\n') }}"
+                        },
+                        {
+                            "key": "TODO|rich_text",
+                            "textContent": "={{ $json.todos.map(t => `- [ ] ${t.task} (@${t.who}, ${t.due})`).join('\\n') }}"
+                        },
+                        {
+                            "key": "Calendar Event ID|rich_text",
+                            "textContent": "={{ $json.eventId }}"
+                        }
+                    ]
+                }
+            },
+            "type": "n8n-nodes-base.notion",
+            "typeVersion": 2.2,
+            "position": [
+                1800,
+                0
+            ],
+            "id": "save-to-notion",
+            "name": "Save to Notion",
+            "credentials": {
+                "notionApi": {
+                    "id": "NOTION_CREDENTIAL_ID",
+                    "name": "Notion Account"
+                }
+            }
+        }
+    ],
+    "connections": {
+        "Schedule Trigger": {
+            "main": [
+                [
+                    {
+                        "node": "Get Recent Events",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Get Recent Events": {
+            "main": [
+                [
+                    {
+                        "node": "Filter Events",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Filter Events": {
+            "main": [
+                [
+                    {
+                        "node": "Check Existing Minutes",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Check Existing Minutes": {
+            "main": [
+                [
+                    {
+                        "node": "IF Not Exists",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "IF Not Exists": {
+            "main": [
+                [
+                    {
+                        "node": "Fetch Limitless Logs",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Fetch Limitless Logs": {
+            "main": [
+                [
+                    {
+                        "node": "Prepare LLM Input",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Prepare LLM Input": {
+            "main": [
+                [
+                    {
+                        "node": "Generate Minutes",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Generate Minutes": {
+            "main": [
+                [
+                    {
+                        "node": "Parse LLM Response",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Parse LLM Response": {
+            "main": [
+                [
+                    {
+                        "node": "Save to Notion",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        }
+    }
+}

@@ -1,0 +1,272 @@
+{
+  "name": "limitless daily log",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 0 6 * * *"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "id": "5e0fa413-b302-4f63-85f8-9028b18d071c",
+      "name": "Schedule Trigger"
+    },
+    {
+      "parameters": {
+        "url": "=https://api.limitless.ai/v1/lifelogs",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "timezone",
+              "value": "Asia/Tokyo"
+            },
+            {
+              "name": "limit",
+              "value": "50"
+            },
+            {
+              "name": "includeMarkdown",
+              "value": "true"
+            },
+            {
+              "name": "date",
+              "value": "={{$now.setZone('Asia/Tokyo').minus({days:1}).toFormat('yyyy-LL-dd')}}"
+            }
+          ]
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-API-Key",
+              "value": "sk-12e4bcce-32ca-4fc6-ac21-890ce9afb672"
+            },
+            {
+              "name": "Accept",
+              "value": "application/json"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        208,
+        0
+      ],
+      "id": "2b2280a0-3f17-4237-a076-7786a0945351",
+      "name": "Limitless Fetch"
+    },
+    {
+      "parameters": {
+        "modelId": {
+          "__rl": true,
+          "value": "models/gemini-2.5-pro-preview-06-05",
+          "mode": "list",
+          "cachedResultName": "models/gemini-2.5-pro-preview-06-05"
+        },
+        "messages": {
+          "values": [
+            {
+              "content": "=あなたはライフログ分析アシスタントです。\n以下に与えられる複数のlifelog（会話記録）をもとに、\nその日の出来事・気づき・感情・行動・学びをまとめてください。\n\n出力は以下のJSON構造に従ってください。\n人間が読んで理解しやすく、AIが解析しやすい形式にしてください。\n表現は自然で簡潔に。文体は一貫して丁寧で落ち着いたトーンにします。\n\n出力フォーマット（例）:\n\n{\n  \"title\": \"本質を見失わずに、事業を再解釈して、役割を広げていく\",\n  \"date\": \"2025-11-01\",\n  \"topics\": [\n    \"仕事の進め方と自己省察\",\n    \"地域との関わりと学び\",\n    \"AIの活用と価値観の変化\"\n  ],\n  \"summary\": \"その日の出来事と全体像を1〜2段落でまとめます。時間の流れがわかるように書いてください。\",\n  \"insights\": {\n    \"actions\": \"具体的に行動したことや習慣の変化を記述します。\",\n    \"learnings\": \"学び・気づきを箇条書きでまとめます。\",\n    \"feelings\": \"印象的だった感情や気持ちの変化を自然な日本語で書きます。\"\n  },\n  \"quotes\": [\n    \"印象的な発言や考えをそのまま引用（3〜6件程度）\"\n  ]\n}\n\nルール:\n- 出力はこの構造のみ。余計な文やコメントは書かない。\n- Source Lifelog IDs等のメタ情報は含めない。\n- 日付は lifelog の最初の timestamp から抽出するか、なければ空欄にする。\n- 可能な限り自然な日本語でまとめ、専門用語は平易に言い換える。",
+              "role": "model"
+            },
+            {
+              "content": "=対象データ:\n{{ $json.data.lifelogs.map(item => item.markdown).join(\"\\n\\n\") }}\n"
+            }
+          ]
+        },
+        "jsonOutput": true,
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.googleGemini",
+      "typeVersion": 1,
+      "position": [
+        624,
+        0
+      ],
+      "id": "673c3257-5c69-4b83-9e00-32ccda893b0e",
+      "name": "Message a model1",
+      "credentials": {
+        "googlePalmApi": {
+          "id": "3prKcQyXDRPOb56I",
+          "name": "Google Gemini(PaLM) Api account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// n8n Code node\n// 入力データを取得\nconst items = $json.data.lifelogs;\n\n// startTimeをキーに昇順（古い順）でソート\nitems.sort((a, b) => new Date(a.startTime) - new Date(b.startTime));\n\n// 並べ替えた結果を data.lifelogs に再格納\nreturn [\n  {\n    json: {\n      data: {\n        lifelogs: items,\n      },\n    },\n  },\n];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        416,
+        0
+      ],
+      "id": "ef51e0e6-17e3-4137-a4e1-8584d320286e",
+      "name": "Code in JavaScript"
+    },
+    {
+      "parameters": {
+        "resource": "databasePage",
+        "databaseId": {
+          "__rl": true,
+          "value": "29e12a3f5d948088886ae8757a89b0a6",
+          "mode": "id"
+        },
+        "title": "AI life log",
+        "propertiesUi": {
+          "propertyValues": [
+            {
+              "key": "actions|rich_text",
+              "textContent": "={{ $json.insights.actions }}"
+            },
+            {
+              "key": "title|title",
+              "title": "={{ $json.title }}"
+            },
+            {
+              "key": "date|date",
+              "includeTime": false,
+              "date": "={{ $json.date }}",
+              "timezone": "Asia/Tokyo"
+            },
+            {
+              "key": "topics|multi_select",
+              "multiSelectValue": "={{ $json.topics }}"
+            },
+            {
+              "key": "learnings|rich_text",
+              "textContent": "={{ $json.insights.learnings.join(\"\\n\") }}\n"
+            },
+            {
+              "key": "feelings|rich_text",
+              "textContent": "={{ $json.insights.feelings }}"
+            },
+            {
+              "key": "quotes|rich_text",
+              "textContent": "={{ $json.quotes.join(\"\\n\") }}"
+            },
+            {
+              "key": "summary|rich_text",
+              "textContent": "={{ $json.summary }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.notion",
+      "typeVersion": 2.2,
+      "position": [
+        1184,
+        0
+      ],
+      "id": "37eca4d4-d5eb-4c95-be33-cd5327df3cf6",
+      "name": "Create a database page",
+      "credentials": {
+        "notionApi": {
+          "id": "L1u5BTejYRQoot9v",
+          "name": "Notion account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const data = JSON.parse($json[\"content\"].parts[0].text);\nreturn [{ json: data }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        976,
+        0
+      ],
+      "id": "5c842925-32ce-44f0-87aa-23e101525d2e",
+      "name": "Code in JavaScript1"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Limitless Fetch",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Limitless Fetch": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Message a model1": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript": {
+      "main": [
+        [
+          {
+            "node": "Message a model1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript1": {
+      "main": [
+        [
+          {
+            "node": "Create a database page",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "callerPolicy": "workflowsFromSameOwner",
+    "availableInMCP": false,
+    "errorWorkflow": "6xoL30SRtJ90Zt8g"
+  },
+  "versionId": "84646aaa-dcfa-4bd7-a7c5-4422356da171",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "3f32a8b76ef27871531cc06a4d36998c6044e92b5c5c126ce0a2371d92d7ea5a"
+  },
+  "id": "6xoL30SRtJ90Zt8g",
+  "tags": []
+}
