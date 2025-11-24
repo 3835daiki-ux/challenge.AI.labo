@@ -1,8 +1,8 @@
-# 🧠 Challenge AI Labo. Dashboard
+# 🧠 Challenge Design Lab Dashboard
 
-![AI Lab Banner](../02_Assets/images/ai_lab_banner.png)
+![Challenge Design Lab Banner](../02_Assets/images/ai_lab_banner.png)
 
-> **[🌐 Open AI Lab Portal](../04_Web_Portal/index.html)** - The premium gateway to our research.
+> **[🌐 Open CDL Portal](../04_Web_Portal/index.html)** - The premium gateway to our research.
 
 ---
 

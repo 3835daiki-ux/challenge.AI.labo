@@ -1,4 +1,4 @@
-# AI Lab Glossary (用語集)
+# Challenge Design Lab Glossary (用語集)
 
 **Status**: Draft
 **Last Updated**: 2025-11-24
